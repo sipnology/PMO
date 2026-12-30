@@ -19,11 +19,29 @@ const cent = (n) => Math.round((+n + Number.EPSILON) * 100) / 100;
 /** Nombre válido para carpeta o archivo de SharePoint. */
 export const nombreSeguro = (n) => String(n || '').replace(/["*:<>?/\\|#%~]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[. ]+|[. ]+$/g, '').slice(0, 90).trim();
 
+/** Ruta de fases de un grupo: «Implementación / Sitio 1». */
+export const rutaG = (GR, id) => { const out = []; let g = GR.find((z) => z.id === id), n = 0; while (g && n++ < 30) { out.unshift(g.n); g = GR.find((z) => z.id === g.pa); } return out.join(' / '); };
+export const nombreG = (n) => String(n || '').replace(/\s+\/\s+/g, ' - ').replace(/\s+/g, ' ').trim().slice(0, 150);
+const sigG = (GR) => 'G' + (Math.max(0, ...GR.map((g) => +g.id.slice(1) || 0)) + 1);
+const maxO = (d) => Math.max(0, ...d.GR.map((g) => g.o || 0), ...d.T.map((x) => x.o || 0));
+/** Busca la fase por su ruta y crea lo que falte. Regresa su id, o '' si no hay ruta. */
+export function grupoDe(d, ruta, o) { let pa = ''; for (const n of String(ruta || '').split(' / ').map(nombreG).filter(Boolean)) { let g = d.GR.find((z) => z.pa === pa && z.n.toLowerCase() === n.toLowerCase()); if (!g) { g = { id: sigG(d.GR), n, pa, o: o ?? maxO(d) + 1 }; d.GR.push(g); } pa = g.id; } return pa; }
+/** Renglones del cronograma en orden, con su nivel: {g, niv} para fases y {x, niv} para tareas. */
+export function esquema(d, T = d.T.filter((x) => x.e !== 'Cancelada')) {
+  const ids = new Set(d.GR.map((g) => g.id)), H = new Map(), mete = (pa, z) => { const k = ids.has(pa) ? pa : ''; (H.get(k) || H.set(k, []).get(k)).push(z); }, out = [], ya = new Set();
+  for (const g of d.GR) mete(g.pa === g.id ? '' : g.pa, { g, o: g.o || 0 }); for (const x of T) mete(x.gr, { x, o: x.o || 0 });
+  const ve = (k, niv) => { for (const z of (H.get(k) || []).sort((a, b) => a.o - b.o)) { if (z.g) { if (ya.has(z.g.id)) continue; ya.add(z.g.id); out.push({ g: z.g, niv }); ve(z.g.id, niv + 1); } else out.push({ x: z.x, niv }); } };
+  ve('', 1); for (const g of d.GR) if (!ya.has(g.id)) { g.pa = ''; ya.add(g.id); out.push({ g, niv: 1 }); ve(g.id, 2); } return out;
+}
+function ordena(o) {
+  if (!Array.isArray(o.GR)) o.GR = []; let n = maxO(o);
+  for (const x of o.T) { if (x.o === undefined) x.o = ++n; if (x.gr === undefined) x.gr = x.fa ? grupoDe(o, x.fa, x.o - .5) : ''; if (x.gr && !o.GR.some((g) => g.id === x.gr)) x.gr = ''; x.fa = x.gr ? rutaG(o.GR, x.gr) : ''; if (x.rx === undefined) x.rx = ''; }
+}
 export function normalizar(d) {
   const o = d && typeof d === 'object' ? d : {};
   for (const k of ['T', 'O', 'F', 'S', 'H', 'PA', 'g', 'm']) if (!Array.isArray(o[k])) o[k] = [];
   for (const x of [...o.T, ...o.PA]) for (const k of ['ck', 'no', 'ar', 'hi']) if (!Array.isArray(x[k])) x[k] = [];
-  o.seq = +o.seq || 0; o.pm = correo(o.pm); o.g = o.g.map(correo); o.e = o.e || 'Activo';
+  ordena(o); o.seq = +o.seq || 0; o.pm = correo(o.pm); o.g = o.g.map(correo); o.e = o.e || 'Activo';
   return o;
 }
 
@@ -45,7 +63,7 @@ export function operaciones(d, yo, ahora = new Date().toISOString()) {
   const jefe = () => { if (!yo.jefe) throw error('Esta acción la autoriza un jefe o director.'); };
   const monto = (m) => { const n = cent(m); if (!(n > 0)) throw error('Escribe un monto mayor a cero.'); return n; };
   const cabe = (o, m, menos) => { const su = d.F.filter((z) => z.o === o.id && z.id !== menos).reduce((a, z) => a + z.m, 0); if (cent(su + m) > o.m) throw error(`Rebasa la OC: solo quedan ${o.mo} ${cent(o.m - su).toLocaleString('es-MX', { minimumFractionDigits: 2 })} por facturar.`); };
-  const nueva = (b) => { d.seq++; const x = { id: 'TAR-' + String(d.seq).padStart(3, '0'), ti: b.ti.trim(), e: 'Pendiente', r: correo(b.r), pr: b.pr in PRI ? b.pr : 'Media', f: b.f || '', fi: b.fi && b.f && b.fi <= b.f ? b.fi : b.f ? '' : b.fi || '', hito: !!b.hito, dep: b.dep || [], av: b.av || 0, fa: (b.fa || '').trim(), d: b.d || '', ck: b.ck || [], no: [], ar: [], hi: [], pz: false, c: ahora }; hi(x, b.origen || 'Creó la tarea'); d.T.push(x); return x; };
+  const nueva = (b) => { d.seq++; const x = { id: 'TAR-' + String(d.seq).padStart(3, '0'), ti: b.ti.trim(), e: 'Pendiente', r: correo(b.r), pr: b.pr in PRI ? b.pr : 'Media', f: b.f || '', fi: b.fi && b.f && b.fi <= b.f ? b.fi : b.f ? '' : b.fi || '', hito: !!b.hito, dep: b.dep || [], av: b.av || 0, gr: b.gr ?? grupoDe(d, b.fa), o: b.o ?? maxO(d) + 1, rx: (b.rx || '').trim().slice(0, 200), d: b.d || '', ck: b.ck || [], no: [], ar: [], hi: [], pz: false, c: ahora }; x.fa = x.gr ? rutaG(d.GR, x.gr) : ''; hi(x, b.origen || 'Creó la tarea'); d.T.push(x); return x; };
 
   const cal = () => calendario(yo.fes || []), vivas = () => d.T.filter((x) => x.e !== 'Cancelada');
   const recorre = (id) => { const an = new Map(d.T.map((x) => [x.id, x.f])), m = programar(vivas(), cal()).filter((i) => i !== id); for (const i of m) { const x = tar(i); hi(x, `Se recorrió por ${id}: ${an.get(i) || 'sin fecha'} a ${x.f}`); } return m.length; };
@@ -55,11 +73,16 @@ export function operaciones(d, yo, ahora = new Date().toISOString()) {
     for (const [id, c] of Object.entries(v.ch || {})) {
       if (!ids.has(id)) continue; const x = tar(id), a = x.f;
       if (c.fi !== undefined && F.test(c.fi)) x.fi = c.fi; if (c.f !== undefined && F.test(c.f)) x.f = c.f; if (c.hito !== undefined) x.hito = !!c.hito; if (c.av !== undefined && x.e !== 'Terminada') x.av = Math.max(0, Math.min(100, Math.trunc(+c.av) || 0));
+      if (c.ti?.trim()) x.ti = c.ti.trim().slice(0, 250); if (c.rx !== undefined) x.rx = String(c.rx).trim().slice(0, 200);
       if (c.dep) x.dep = c.dep.filter((p) => ids.has(p.id) && p.id !== id).map((p) => ({ id: p.id, t: ['FC', 'CC', 'FF', 'CF'].includes(p.t) ? p.t : 'FC', l: Math.trunc(+p.l) || 0 }));
       if (x.f && x.fi > x.f) x.fi = x.f; hi(x, a !== x.f ? `Cronograma: ${a || 'sin fecha'} a ${x.f}` : 'Cambió su programación'); n++;
     }
     if (!orden(vivas())) throw error('Las dependencias forman un ciclo. Revísalas y vuelve a guardar.');
-    if (v.ord) d.T.sort((p, q) => (v.ord.indexOf(p.id) + 1 || 1e6) - (v.ord.indexOf(q.id) + 1 || 1e6)); programar(vivas(), cal()); return n;
+    if (v.est) { // fases y acomodo de los renglones
+      const nu = v.est.GR.filter((g) => g.id && nombreG(g.n)).map((g) => ({ id: String(g.id), n: nombreG(g.n), pa: String(g.pa || ''), o: +g.o || 0 })), ig = new Set(nu.map((g) => g.id)); d.GR = nu;
+      for (const [id, [gr, o]] of Object.entries(v.est.pos || {})) if (ids.has(id)) { const x = tar(id); x.gr = ig.has(gr) ? gr : ''; x.o = +o || 0; }
+      for (const x of [...d.T, ...d.PA]) { if (x.gr && !ig.has(x.gr)) x.gr = ''; x.fa = x.gr ? rutaG(d.GR, x.gr) : ''; } esquema(d);
+    } programar(vivas(), cal()); return n;
   };
 
   // Lo que un PM o participante debe pedir. Aquí solo entra un jefe, directo o al autorizar.
@@ -77,7 +100,7 @@ export function operaciones(d, yo, ahora = new Date().toISOString()) {
   return {
     reg,
     crear(b) { abierto(); if (!b.ti?.trim()) throw error('Escribe el título de la tarea.'); const x = nueva(b); reg(`Creó ${x.id}: ${x.ti}`); return x; },
-    editar(id, v) { abierto(); if (!v.ti?.trim()) throw error('El título es obligatorio.'); const x = tar(id), n = { ti: 'título', r: 'responsable', pr: 'prioridad', d: 'descripción', fa: 'fase' }, c = Object.keys(n).filter((k) => v[k] !== undefined && v[k] !== (x[k] || '')); if (!c.length) return; for (const k of c) x[k] = v[k]; const t = 'Cambió ' + c.map((k) => n[k]).join(', '); hi(x, t); reg(`${t} en ${id}`); },
+    editar(id, v) { abierto(); if (!v.ti?.trim()) throw error('El título es obligatorio.'); const x = tar(id), n = { ti: 'título', r: 'responsable', pr: 'prioridad', d: 'descripción', fa: 'fase', rx: 'recursos' }, c = Object.keys(n).filter((k) => v[k] !== undefined && v[k] !== (x[k] || '')); if (!c.length) return; for (const k of c) x[k] = v[k]; if (c.includes('fa')) { x.gr = grupoDe(d, v.fa); x.o = maxO(d) + 1; x.fa = x.gr ? rutaG(d.GR, x.gr) : ''; } const t = 'Cambió ' + c.map((k) => n[k]).join(', '); hi(x, t); reg(`${t} en ${id}`); },
     mover(id, e, m) { abierto(); const x = tar(id); if (x.e === e) return; if (x.pz) throw error('La tarea está pausada. Reanúdala primero.'); if (x.e === 'Cancelada') throw error('La tarea está cancelada. Reactívala primero.'); if (!COL.some((c) => c[0] === e)) throw error('Estado desconocido.'); if (e === 'Bloqueada' && !m?.trim()) throw error('Escribe qué la bloquea.'); x.bl = e === 'Bloqueada' ? m.trim() : ''; x.e = e; if (e === 'Terminada') x.ft = ahora; else delete x.ft; hi(x, `Pasó a ${e}${x.bl ? ': ' + x.bl : ''}`); reg(`Movió ${id} a ${e}`); },
     reanudar(id) { abierto(); const x = tar(id); if (x.e === 'Cancelada') { jefe(); x.e = 'Pendiente'; } x.pz = false; x.pm = ''; hi(x, 'Reanudó la tarea'); reg('Reanudó ' + id); },
     punto(id, t) { abierto(); if (t.trim()) tar(id).ck.push([t.trim(), 0]); },
@@ -98,7 +121,7 @@ export function operaciones(d, yo, ahora = new Date().toISOString()) {
     programa(v) { abierto(); if (!yo.jefe && Object.entries(v.ch || {}).some(([i, c]) => c.f !== undefined && d.T.find((x) => x.id === i)?.f && c.f !== d.T.find((x) => x.id === i).f)) throw error('Mueve fechas compromiso: pide la autorización.'); aplicaPrograma(v); reg('Actualizó el cronograma'); },
     fechar(id, v) { abierto(); const x = tar(id); if (x.f) throw error('Ya tiene fecha compromiso.'); APLICA.fecha(id, v); reg(`Puso fecha a ${id}`); },
     base() { abierto(); jefe(); const T = {}; for (const x of vivas()) if (x.f) T[x.id] = [x.fi || x.f, x.f]; if (!Object.keys(T).length) throw error('Primero pon fechas en el cronograma.'); d.LB = { c: ahora, q: yo.m, T }; reg('Fijó la línea base'); },
-    importar(l) { abierto(); const m = {}; for (const b of l) m[b.uid] = nueva({ ...b, dep: [], origen: 'Importada de MS Project' }); for (const b of l) { const x = m[b.uid]; x.dep = b.dep.filter((p) => m[p.uid] && p.uid !== b.uid).map((p) => ({ id: m[p.uid].id, t: p.t, l: p.l })); if (b.av === 100) { x.e = 'Terminada'; x.ft = ahora; } else if (b.av > 0) x.e = 'En curso'; } if (!orden(vivas())) throw error('El archivo tiene dependencias en ciclo.'); reg(`Importó ${l.length} tareas de MS Project`); return l.length; },
+    importar(l, ex = {}, de = 'archivo') { abierto(); const m = { ...ex }; for (const b of l) m[b.uid] = nueva({ ...b, gr: grupoDe(d, b.fa), dep: [], origen: `Importada de ${de}` }).id; for (const b of l) { const x = tar(m[b.uid]); x.dep = b.dep.filter((p) => m[p.uid] && p.uid !== b.uid).map((p) => ({ id: m[p.uid], t: p.t, l: p.l })); if (b.av === 100) { x.e = 'Terminada'; x.ft = ahora; } else if (b.av > 0) x.e = 'En curso'; } if (!orden(vivas())) throw error('El archivo tiene dependencias en ciclo.'); reg(`Importó ${l.length} tareas de ${de}`); return m; },
     probar: (k, o, v, m) => APLICA[k](o, v, m),
     resolver(id, ok, co) { jefe(); const s = d.S.find((z) => z.id === id); if (!s || s.e !== 'Pendiente') throw error('Alguien más ya respondió esa solicitud.'); if (ok) { APLICA[s.k](s.o, s.v, s.mo); s.e = 'Autorizada'; } else { if (!co?.trim()) throw error('Escribe el comentario.'); s.e = 'Rechazada'; s.co = co.trim(); } s.rq = yo.m; s.rc = ahora; reg(`${s.e}: ${s.ti}, ${s.de}`); },
     restaurar(id) { jefe(); const i = d.PA.findIndex((z) => z.id === id); if (i < 0) throw error('Ya no está en la papelera.'); const [x] = d.PA.splice(i, 1); delete x.bo; hi(x, 'Restauró la tarea'); d.T.push(x); reg('Restauró ' + id); },

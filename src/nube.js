@@ -2,7 +2,7 @@
 // y esa carpeta tiene permisos únicos: SharePoint solo la muestra a los jefes, al PM asignado y a sus participantes.
 import { normalizar, operaciones, nombreSeguro, correo, error, SUB, JEFES, PLANTILLAS } from './logica.js';
 
-const SIS = '_sistema', DAT = '_datos', DOC = 'proyecto.json';
+const SIS = '_sistema', CRO = '_cronogramas', DAT = '_datos', DOC = 'proyecto.json';
 const enc = (p) => p.split('/').map(encodeURIComponent).join('/');
 
 export function crearNube(g, { driveId, rolColaborador }) {
@@ -23,7 +23,7 @@ export function crearNube(g, { driveId, rolColaborador }) {
       } catch (e) { if (![409, 412, 423].includes(e.status) || i >= 5) throw e; await new Promise((s) => setTimeout(s, 250 * (i + 1) + Math.random() * 300)); }
     }
   }
-  const rCfg = `${D}/root:/${SIS}/plataforma.json`, rDoc = (y) => `${D}/items/${y._id}:/${DAT}/${DOC}`;
+  const rCfg = `${D}/root:/${SIS}/plataforma.json`, rDoc = (y) => y.tipo === 'G' ? `${D}/items/${y._id}` : `${D}/items/${y._id}:/${DAT}/${DOC}`;
   const nuevoCfg = () => ({ v: 1, seq: 0, personas: [], clientes: [], plantillas: structuredClone(PLANTILLAS) });
   const carpeta = async (padre, name, existe = 'fail') => {
     try { return await g.post(`${D}/${padre ? `items/${padre}` : 'root'}/children`, { name, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }); }
@@ -51,7 +51,7 @@ export function crearNube(g, { driveId, rolColaborador }) {
     async preparar(yo) { await carpeta('', SIS, 'usar'); return (await actualizar(rCfg, (c) => { if (!c.personas.length) c.personas.push({ ...yo, r: 'Director' }); }, nuevoCfg)).datos; },
     async guardarConfig(fn) { return (await actualizar(rCfg, fn)).datos; },
     async proyectos() {
-      const cl = (await g.todos(`${D}/root/children?$top=200&${sel}`)).filter((x) => x.folder && x.name !== SIS), car = [];
+      const cl = (await g.todos(`${D}/root/children?$top=200&${sel}`)).filter((x) => x.folder && x.name[0] !== '_'), car = [];
       for (let i = 0; i < cl.length; i += 20) {
         const r = await g.post('/$batch', { requests: cl.slice(i, i + 20).map((c, k) => ({ id: String(k), method: 'GET', url: `${D}/items/${c.id}/children?$top=200&${sel}` })) });
         for (const z of r.responses) { const c = cl[i + +z.id]; let v = z.body?.value || []; if (z.status !== 200 || z.body['@odata.nextLink']) v = await hijos(c.id); for (const x of v) if (x.folder) car.push({ x, c }); }
@@ -80,6 +80,20 @@ export function crearNube(g, { driveId, rolColaborador }) {
       } catch (e) { await g.borrar(`${D}/items/${f.id}`).catch(() => {}); throw e; }
       return Object.assign(d, { _id: f.id, _url: f.webUrl, _cid: cc.id });
     },
+    /** Carpeta propia de cada persona para sus cronogramas independientes: solo la ven ella y los jefes. La prepara un jefe. */
+    async carpetasG(cfg) {
+      const jefes = jefesDe(cfg), base = (await carpeta('', CRO, 'usar')).id, ids = {};
+      for (const p of cfg.personas) { let id = p.cf; if (!id) { const c = await carpeta(base, p.m, 'usar'); id = c.id; if ((await g.todos(`${D}/items/${id}/permissions`)).some((z) => z.inheritedFrom && !esDueno(z)) || !(c.eTag && c.folder?.childCount)) await dar(id, jefes, 'sp.full control', { retainInheritedPermissions: false }); } await permisos(id, jefes, [p.m]); ids[p.m] = id; }
+      return this.guardarConfig((c) => { for (const p of c.personas) if (ids[p.m]) p.cf = ids[p.m]; });
+    },
+    async cerrarCarpetaG(id, cfg) { await permisos(id, jefesDe(cfg), []); },
+    async cronos(cfg, yo) {
+      const jefe = jefesDe(cfg).includes(yo.m), fs = []; let car = [cfg.personas.find((p) => p.m === yo.m)?.cf].filter(Boolean);
+      if (jefe) { const b = await g.get(`${D}/root:/${CRO}?${sel}`).catch((e) => { if (e.status === 404) return null; throw e; }); car = b ? (await hijos(b.id)).filter((x) => x.folder).map((x) => x.id) : []; }
+      for (const id of car) fs.push(...(await hijos(id).catch((e) => { if ([403, 404].includes(e.status)) return []; throw e; })).filter((x) => /\.json$/.test(x.name))); const out = []; let n = 0;
+      await Promise.all(Array.from({ length: 6 }, async () => { while (n < fs.length) { const x = fs[n++], d = await g.get(`${D}/items/${x.id}/content`); out.push(Object.assign(normalizar(d), { _id: x.id })); } })); return out.sort((a, b) => (a.n || '').localeCompare(b.n || ''));
+    },
+    async crearG(cfg, yo, d) { const cf = cfg.personas.find((p) => p.m === yo.m)?.cf; if (!cf) throw error('Tu espacio de cronogramas todavía no está listo. Pide a un jefe que abra la PMO una vez.'); normalizar(d); const m = await g.put(`${D}/items/${cf}:/${encodeURIComponent(`${d.id}.json`)}:/content?@microsoft.graph.conflictBehavior=fail`, new Blob([JSON.stringify(d)], { type: 'application/json' })); return Object.assign(d, { _id: m.id }); },
     async renombrar(y, n) { await g.patch(`${D}/items/${y._id}`, { name: `${y.id} ${nombreSeguro(n)}` }); },
     permisosProyecto: (y, cfg, eq = [y.pm, ...y.g]) => permisos(y._id, jefesDe(cfg), eq),
     /** Biblioteca: los jefes administran, el resto solo recorre clientes. Las carpetas de proyecto no heredan de aquí. */
