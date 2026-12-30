@@ -125,6 +125,7 @@ export function operaciones(d, yo, ahora = new Date().toISOString()) {
     probar: (k, o, v, m) => APLICA[k](o, v, m),
     resolver(id, ok, co) { jefe(); const s = d.S.find((z) => z.id === id); if (!s || s.e !== 'Pendiente') throw error('Alguien más ya respondió esa solicitud.'); if (ok) { APLICA[s.k](s.o, s.v, s.mo); s.e = 'Autorizada'; } else { if (!co?.trim()) throw error('Escribe el comentario.'); s.e = 'Rechazada'; s.co = co.trim(); } s.rq = yo.m; s.rc = ahora; reg(`${s.e}: ${s.ti}, ${s.de}`); },
     restaurar(id) { jefe(); const i = d.PA.findIndex((z) => z.id === id); if (i < 0) throw error('Ya no está en la papelera.'); const [x] = d.PA.splice(i, 1); delete x.bo; hi(x, 'Restauró la tarea'); d.T.push(x); reg('Restauró ' + id); },
+    purgar(id) { jefe(); const i = d.PA.findIndex((z) => z.id === id); if (i < 0) throw error('Ya no está en la papelera.'); const [x] = d.PA.splice(i, 1); reg(`Eliminó definitivamente ${id}: ${x.ti}`); },
     reabrir() { jefe(); d.e = 'Activo'; delete d.fc; reg('Reabrió el proyecto'); },
     configurar(v) { jefe(); if (!v.n?.trim()) throw error('Escribe el nombre del proyecto.'); if (!v.pm) throw error('Elige el PM.'); if (!v.ff) throw error('Elige la fecha de fin.'); if (v.ff < v.fi) throw error('La fecha de fin es anterior al inicio.'); Object.assign(d, { n: v.n.trim(), pm: v.pm, g: v.g.filter((m) => m !== v.pm), fi: v.fi, ff: v.ff, m: v.m }); reg('Cambió la configuración'); },
     plantilla(l) { for (const ti of l) nueva({ ti, r: d.pm, origen: 'Creada desde la plantilla' }); },
