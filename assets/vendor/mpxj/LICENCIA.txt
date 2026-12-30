@@ -1,0 +1,3 @@
+lector.js: MPXJ 16.12.2 (https://www.mpxj.org), licencia LGPL 2.1 o posterior, compilado a JavaScript con TeaVM 0.13.1 (Apache 2.0).
+Incluye RTF Parser Kit (Apache 2.0). La lectura de documentos compuestos de Apache POI se sustituyó por un lector propio.
+Se usa sin cambios funcionales para leer archivos .mpp en el navegador; el archivo no se envía a ningún servicio.
