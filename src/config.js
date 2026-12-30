@@ -5,6 +5,6 @@ export const CONFIG = {
   // Biblioteca «Proyectos» del sitio PMO Proyectos
   driveId: 'b!BOTTryyiv0-4jofzJSKrPeG_r3M60RRElRed5Byn6STNtBviOZlJS7-jI-fS3C7t',
   dominio: 'sipnology.com.mx',
-  // Nivel de SharePoint para PM y participantes de un proyecto
-  rolColaborador: 'sp.equipo pmo',
+  // Nivel para PM y participantes. En este sitio, «Colaborar» y «Editar» no incluyen eliminar
+  rolColaborador: 'write',
 };
