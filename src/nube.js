@@ -90,7 +90,7 @@ export function crearNube(g, { driveId, rolColaborador }) {
     async cronos(cfg, yo) {
       const jefe = jefesDe(cfg).includes(yo.m), fs = []; let car = [cfg.personas.find((p) => p.m === yo.m)?.cf].filter(Boolean);
       if (jefe) { const b = await g.get(`${D}/root:/${CRO}?${sel}`).catch((e) => { if (e.status === 404) return null; throw e; }); car = b ? (await hijos(b.id)).filter((x) => x.folder).map((x) => x.id) : []; }
-      for (const id of car) fs.push(...(await hijos(id).catch((e) => { if ([403, 404].includes(e.status)) return []; throw e; })).filter((x) => /\.json$/.test(x.name))); const out = []; let n = 0;
+      fs.push(...(await Promise.all(car.map((id) => hijos(id).catch((e) => { if ([403, 404].includes(e.status)) return []; throw e; })))).flat().filter((x) => /\.json$/.test(x.name))); const out = []; let n = 0;
       await Promise.all(Array.from({ length: 6 }, async () => { while (n < fs.length) { const x = fs[n++], d = await g.get(`${D}/items/${x.id}/content`); out.push(Object.assign(normalizar(d), { _id: x.id })); } })); return out.sort((a, b) => (a.n || '').localeCompare(b.n || ''));
     },
     async crearG(cfg, yo, d) { const cf = cfg.personas.find((p) => p.m === yo.m)?.cf; if (!cf) throw error('Tu espacio de cronogramas todavía no está listo. Pide a un jefe que abra la PMO una vez.'); normalizar(d); const m = await g.put(`${D}/items/${cf}:/${encodeURIComponent(`${d.id}.json`)}:/content?@microsoft.graph.conflictBehavior=fail`, new Blob([JSON.stringify(d)], { type: 'application/json' })); return Object.assign(d, { _id: m.id }); },
